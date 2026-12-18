@@ -1,9 +1,9 @@
 from flask import flash, redirect, render_template, url_for
-from flask_login import current_user, login_user, logout_user
+from flask_login import current_user, login_required, login_user, logout_user
 from sqlalchemy import func, select
 
 from . import bp
-from .forms import LoginForm
+from .forms import ChangePasswordForm, LoginForm
 from ..extensions import db
 from ..models import User
 
@@ -33,3 +33,19 @@ def logout():
     logout_user()
     flash("Você saiu do sistema.", "success")
     return redirect(url_for("auth.login"))
+
+
+@bp.route("/settings/password", methods=["GET", "POST"])
+@login_required
+def change_password():
+    form = ChangePasswordForm()
+    if form.validate_on_submit():
+        if not current_user.check_password(form.current_password.data):
+            form.current_password.errors.append("A senha atual está incorreta.")
+        else:
+            current_user.set_password(form.new_password.data)
+            db.session.commit()
+            flash("Sua senha foi alterada com sucesso.", "success")
+            return redirect(url_for("main.dashboard"))
+
+    return render_template("auth/change_password.html", form=form)

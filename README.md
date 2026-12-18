@@ -62,7 +62,7 @@ pytest
 
 ## Funcionalidades implementadas
 
-- Autenticação de docentes e painel inicial.
+- Autenticação de docentes, painel inicial e alteração de senha pelo próprio usuário.
 - Cadastro, edição e exclusão protegida de cursos, unidades curriculares e turmas.
 - Turmas identificadas por ano, com consultas de alunos e FIAPs filtráveis por ano.
 - Unidades curriculares e turmas vinculadas a cursos, com carga horária validada e limite de faltas calculado em 25%.
