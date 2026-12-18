@@ -52,6 +52,8 @@ A configuração em `vercel.json` direciona as requisições para `api/index.py`
 
 Configure na Vercel as variáveis `SECRET_KEY`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` e `DB_PASSWORD` para sua instância PostgreSQL. Em produção, use `SESSION_COOKIE_SECURE=true` e uma chave secreta aleatória.
 
+Na Vercel, o diretório de instância é criado em uma pasta temporária gravável. Esse armazenamento é efêmero; mantenha os dados persistentes no PostgreSQL.
+
 ## Testes
 
 ```powershell

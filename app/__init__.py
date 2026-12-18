@@ -1,4 +1,5 @@
 import os
+import tempfile
 
 from flask import Flask
 
@@ -8,7 +9,15 @@ from .models import User
 
 
 def create_app(test_config=None):
-    app = Flask(__name__, instance_relative_config=True)
+    instance_path = None
+    if os.getenv("VERCEL"):
+        instance_path = os.path.join(tempfile.gettempdir(), "fiap-generator")
+
+    app = Flask(
+        __name__,
+        instance_path=instance_path,
+        instance_relative_config=True,
+    )
     app.config.from_object(Config)
     if test_config:
         app.config.update(test_config)
