@@ -36,7 +36,21 @@ python app.py
 
 O comando `create-teacher` solicita nome, e-mail e senha sem expor a senha no terminal. Não existe cadastro público de contas nesta etapa.
 
+Para alterar a senha de um docente já cadastrado, execute:
+
+```powershell
+python -m flask --app app.py update-teacher-password
+```
+
+O comando solicita o e-mail do docente e a nova senha duas vezes, sem exibi-la no terminal. A senha deve ter pelo menos 12 caracteres.
+
 Acesse `http://127.0.0.1:5000`. Para habilitar cookies seguros em produção, configure `SESSION_COOKIE_SECURE=true` e publique o sistema somente atrás de HTTPS.
+
+## Implantação na Vercel
+
+A configuração em `vercel.json` direciona as requisições para `api/index.py`. Esse ponto de entrada separado evita que o runtime confunda o módulo `app.py` com o pacote Python `app`.
+
+Configure na Vercel as variáveis `SECRET_KEY`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` e `DB_PASSWORD` para sua instância PostgreSQL. Em produção, use `SESSION_COOKIE_SECURE=true` e uma chave secreta aleatória.
 
 ## Testes
 
