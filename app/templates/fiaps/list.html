@@ -12,6 +12,40 @@
     <a class="primary-button action-link" href="{{ url_for('fiaps.create_sheet') }}">Nova ficha</a>
   </header>
 
+  <section class="catalog-card" aria-labelledby="fiap-filter-title">
+    <div class="card-heading"><h2 id="fiap-filter-title">Buscar fichas</h2></div>
+    <form method="get" action="{{ url_for('fiaps.list_sheets') }}" class="catalog-form">
+      <div class="form-field">
+        <label for="fiap-year-filter">Ano</label>
+        <select class="catalog-input" id="fiap-year-filter" name="year">
+          <option value="">Todos os anos</option>
+          {% for year in years %}
+            <option value="{{ year }}" {% if selected_year == year %}selected{% endif %}>{{ year }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-field">
+        <label for="fiap-class-filter">Turma</label>
+        <select class="catalog-input" id="fiap-class-filter" name="class_id">
+          <option value="">Todas as turmas</option>
+          {% for class_group in classes %}
+            <option value="{{ class_group.id }}" {% if selected_class_id == class_group.id %}selected{% endif %}>{{ class_group.year }} — {{ class_group.name }} ({{ class_group.course.name }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-field">
+        <label for="fiap-unit-filter">Disciplina / unidade curricular</label>
+        <select class="catalog-input" id="fiap-unit-filter" name="curricular_unit_id">
+          <option value="">Todas as disciplinas</option>
+          {% for unit in units %}
+            <option value="{{ unit.id }}" {% if selected_unit_id == unit.id %}selected{% endif %}>{{ unit.name }} — {{ unit.course.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button class="primary-button catalog-submit" type="submit">Buscar fichas</button>
+    </form>
+  </section>
+
   <section class="catalog-card" aria-labelledby="sheets-title">
     <div class="card-heading">
       <h2 id="sheets-title">Fichas salvas</h2>

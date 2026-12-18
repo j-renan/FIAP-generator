@@ -1,7 +1,9 @@
+from datetime import datetime
+
 from flask_wtf import FlaskForm
 from wtforms import IntegerField, SelectField, StringField, SubmitField
 from wtforms.fields.choices import SelectChoice
-from wtforms.validators import DataRequired, Length, NumberRange
+from wtforms.validators import DataRequired, InputRequired, Length, NumberRange
 
 
 class CourseForm(FlaskForm):
@@ -61,6 +63,15 @@ class ClassForm(FlaskForm):
         ],
         filters=[lambda value: value.strip() if value else value],
         render_kw={"placeholder": "Ex.: 1DSA"},
+    )
+    year = IntegerField(
+        "Ano",
+        default=lambda: datetime.now().year,
+        validators=[
+            InputRequired(message="Informe o ano da turma."),
+            NumberRange(min=1900, max=2200, message="Informe um ano válido."),
+        ],
+        render_kw={"min": 1900, "max": 2200, "step": 1, "placeholder": "Ex.: 2026"},
     )
     course_id = SelectField(
         "Curso",

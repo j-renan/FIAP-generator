@@ -79,7 +79,8 @@ def _draw_header(pdf, sheet, continuation=False):
         "FICHA INDIVIDUAL DE AVALIAÇÃO PERIÓDICA",
     )
     pdf.setFont(FONT_BOLD, 8)
-    pdf.drawCentredString(PAGE_WIDTH / 2, PAGE_HEIGHT - 78, f"N° da ficha: {sheet.id}")
+    # pdf.drawCentredString(PAGE_WIDTH / 2, PAGE_HEIGHT - 78, f"N° da ficha: {sheet.id}")
+    pdf.drawCentredString(PAGE_WIDTH / 2, PAGE_HEIGHT - 78, f"N° da ficha: ")
     if continuation:
         pdf.setFont(FONT_REGULAR, 7)
         pdf.drawCentredString(PAGE_WIDTH / 2, PAGE_HEIGHT - 91, "CONTINUAÇÃO")

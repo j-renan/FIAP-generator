@@ -129,6 +129,9 @@ def test_fiap_preview_does_not_save_until_confirmed(authenticated_client, app):
     assert response.status_code == 200
     assert b"Aluno FIAP" in response.data
     assert b"N\xc2\xb0 da ficha" in response.data
+    assert b"fiap-year-filter" in response.data
+    assert b"fiap-class-filter" in response.data
+    assert b"fiap-unit-filter" in response.data
 
     response = authenticated_client.get(f"/fiaps/{sheet_id}/pdf")
     assert response.status_code == 200
@@ -366,6 +369,89 @@ def test_fiap_students_endpoint_returns_only_students_from_selected_class(
 
     assert response.status_code == 200
     assert response.json == [{"id": student_id, "name": "Aluno FIAP"}]
+
+
+def test_fiap_list_filters_by_class_year_and_curricular_unit(
+    authenticated_client, app
+):
+    with app.app_context():
+        teacher = db.session.scalar(
+            db.select(User).where(User.email == "fiap@senai.br")
+        )
+        course = Course(name="Curso de Filtros")
+        class_2026 = ClassGroup(name="Turma", year=2026, course=course)
+        class_2027 = ClassGroup(name="Turma", year=2027, course=course)
+        unit_a = CurricularUnit(
+            name="Unidade A", workload_hours=40, course=course
+        )
+        unit_b = CurricularUnit(
+            name="Unidade B", workload_hours=60, course=course
+        )
+        student_2026 = Student(name="Aluno 2026", class_group=class_2026)
+        student_2027 = Student(name="Aluno 2027", class_group=class_2027)
+        db.session.add_all(
+            [
+                unit_a,
+                unit_b,
+                student_2026,
+                student_2027,
+            ]
+        )
+        db.session.flush()
+        matching_sheet = EvaluationSheet(
+            student_id=student_2026.id,
+            class_id=class_2026.id,
+            teacher_id=teacher.id,
+            curricular_unit_id=unit_a.id,
+            evaluated_on=date(2026, 6, 1),
+            workload_hours=40,
+            class_average=70,
+            student_grade=80,
+            absence_limit_hours=10,
+            absences_hours=2,
+        )
+        other_year_sheet = EvaluationSheet(
+            student_id=student_2027.id,
+            class_id=class_2027.id,
+            teacher_id=teacher.id,
+            curricular_unit_id=unit_a.id,
+            evaluated_on=date(2027, 6, 1),
+            workload_hours=40,
+            class_average=70,
+            student_grade=80,
+            absence_limit_hours=10,
+            absences_hours=2,
+        )
+        other_unit_sheet = EvaluationSheet(
+            student_id=student_2026.id,
+            class_id=class_2026.id,
+            teacher_id=teacher.id,
+            curricular_unit_id=unit_b.id,
+            evaluated_on=date(2026, 7, 1),
+            workload_hours=60,
+            class_average=70,
+            student_grade=80,
+            absence_limit_hours=15,
+            absences_hours=2,
+        )
+        db.session.add_all([matching_sheet, other_year_sheet, other_unit_sheet])
+        db.session.commit()
+        class_id = class_2026.id
+        unit_id = unit_a.id
+
+    response = authenticated_client.get(
+        f"/fiaps/?year=2026&class_id={class_id}&curricular_unit_id={unit_id}"
+    )
+
+    assert response.status_code == 200
+    assert b"Aluno 2026" in response.data
+    assert b"Aluno 2027" not in response.data
+    assert response.data.count(b"<tr>") == 2
+    sheets_table = response.data.split(
+        b'<section class="catalog-card" aria-labelledby="sheets-title">', maxsplit=1
+    )[1]
+    assert b"Unidade A" in sheets_table
+    assert b"Unidade B" not in sheets_table
 
 
 def test_pdf_export_keeps_long_comments_on_continuation_pages(

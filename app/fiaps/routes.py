@@ -14,7 +14,7 @@ from flask import (
     url_for,
 )
 from flask_login import current_user, login_required
-from sqlalchemy import select
+from sqlalchemy import desc, select
 from sqlalchemy.exc import IntegrityError
 from wtforms.fields.choices import SelectChoice
 
@@ -154,12 +154,50 @@ def _get_owned_sheet(sheet_id):
 @bp.get("/")
 @login_required
 def list_sheets():
+    years = db.session.scalars(
+        select(ClassGroup.year).distinct().order_by(desc(ClassGroup.year))
+    ).all()
+    classes = db.session.scalars(
+        select(ClassGroup).order_by(desc(ClassGroup.year), ClassGroup.name)
+    ).all()
+    units = db.session.scalars(
+        select(CurricularUnit).join(CurricularUnit.course).order_by(
+            CurricularUnit.name, CurricularUnit.course_id
+        )
+    ).all()
+
+    selected_year = request.args.get("year", type=int)
+    selected_class_id = request.args.get("class_id", type=int)
+    selected_unit_id = request.args.get("curricular_unit_id", type=int)
+
+    statement = select(EvaluationSheet).where(
+        EvaluationSheet.teacher_id == current_user.id
+    )
+    if selected_year is not None:
+        statement = statement.join(EvaluationSheet.class_group).where(
+            ClassGroup.year == selected_year
+        )
+    if selected_class_id is not None:
+        statement = statement.where(EvaluationSheet.class_id == selected_class_id)
+    if selected_unit_id is not None:
+        statement = statement.where(
+            EvaluationSheet.curricular_unit_id == selected_unit_id
+        )
+
     sheets = db.session.scalars(
-        select(EvaluationSheet)
-        .where(EvaluationSheet.teacher_id == current_user.id)
+        statement
         .order_by(EvaluationSheet.evaluated_on.desc(), EvaluationSheet.id.desc())
     ).all()
-    return render_template("fiaps/list.html", sheets=sheets)
+    return render_template(
+        "fiaps/list.html",
+        sheets=sheets,
+        years=years,
+        classes=classes,
+        units=units,
+        selected_year=selected_year,
+        selected_class_id=selected_class_id,
+        selected_unit_id=selected_unit_id,
+    )
 
 
 @bp.route("/nova", methods=["GET", "POST"])

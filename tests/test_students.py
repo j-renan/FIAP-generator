@@ -80,7 +80,7 @@ def test_student_list_loads_only_after_selecting_a_class(authenticated_client, a
     with app.app_context():
         course = Course(name="Curso da Lista")
         first_class = ClassGroup(name="Turma A", course=course)
-        second_class = ClassGroup(name="Turma B", course=course)
+        second_class = ClassGroup(name="Turma B", year=2027, course=course)
         db.session.add_all(
             [
                 Student(name="Aluna Turma A", class_group=first_class),
@@ -92,14 +92,22 @@ def test_student_list_loads_only_after_selecting_a_class(authenticated_client, a
 
     response = authenticated_client.get("/alunos/")
     assert response.status_code == 200
-    assert b"Selecione uma turma para carregar a lista" in response.data
+    assert b"Selecione um ano e uma turma para carregar a lista" in response.data
     assert b"Aluna Turma A" not in response.data
     assert b"Aluno Turma B" not in response.data
 
-    response = authenticated_client.get(f"/alunos/?class_id={first_class_id}")
+    response = authenticated_client.get(
+        f"/alunos/?year=2026&class_id={first_class_id}"
+    )
     assert response.status_code == 200
     assert b"Aluna Turma A" in response.data
     assert b"Aluno Turma B" not in response.data
+
+    response = authenticated_client.get(
+        f"/alunos/?year=2027&class_id={first_class_id}"
+    )
+    assert response.status_code == 200
+    assert b"Aluna Turma A" not in response.data
 
 
 def test_csv_import_requires_preview_then_confirmation(authenticated_client, app):

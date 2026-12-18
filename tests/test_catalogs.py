@@ -110,13 +110,17 @@ def test_curricular_unit_requires_course_and_positive_workload(
 def test_class_is_linked_to_course_and_course_cannot_be_deleted(
     authenticated_client, app
 ):
+    response = authenticated_client.get("/cadastros/turmas")
+    assert response.status_code == 200
+    assert b'id="year"' in response.data
+
     with app.app_context():
         course = create_course()
         course_id = course.id
 
     response = authenticated_client.post(
         "/cadastros/turmas",
-        data={"name": "1DSA", "course_id": str(course_id)},
+        data={"name": "1DSA", "year": "2026", "course_id": str(course_id)},
     )
     assert response.status_code == 302
 
@@ -126,6 +130,18 @@ def test_class_is_linked_to_course_and_course_cannot_be_deleted(
         )
         assert class_group is not None
         assert class_group.course_id == course_id
+        assert class_group.year == 2026
+
+    response = authenticated_client.post(
+        "/cadastros/turmas",
+        data={"name": "1DSA", "year": "2027", "course_id": str(course_id)},
+    )
+    assert response.status_code == 302
+    with app.app_context():
+        classes = db.session.scalars(
+            db.select(ClassGroup).where(ClassGroup.name == "1DSA")
+        ).all()
+        assert {class_group.year for class_group in classes} == {2026, 2027}
 
     response = authenticated_client.post(f"/cadastros/cursos/{course_id}/excluir")
 
@@ -189,9 +205,17 @@ def test_catalogs_support_edit_and_delete(authenticated_client, app):
 
     response = authenticated_client.post(
         f"/cadastros/turmas/{class_id}/editar",
-        data={"name": "Turma Atualizada", "course_id": str(course_id)},
+        data={
+            "name": "Turma Atualizada",
+            "year": "2027",
+            "course_id": str(course_id),
+        },
     )
     assert response.status_code == 302
+    with app.app_context():
+        class_group = db.session.get(ClassGroup, class_id)
+        assert class_group.name == "Turma Atualizada"
+        assert class_group.year == 2027
 
     for path in (
         "/cadastros/cursos",

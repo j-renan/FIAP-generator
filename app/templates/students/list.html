@@ -38,18 +38,27 @@
     </section>
 
     <section class="catalog-card student-filter" aria-labelledby="student-filter-title">
-      <div class="card-heading"><h2 id="student-filter-title">Consultar alunos por turma</h2></div>
+      <div class="card-heading"><h2 id="student-filter-title">Consultar alunos por ano e turma</h2></div>
       <form method="get" action="{{ url_for('students.list_students') }}" class="student-filter-form">
+        <div class="form-field">
+          <label for="student-year-filter">Ano</label>
+          <select class="catalog-input" id="student-year-filter" name="year" required>
+            <option value="">Selecione um ano</option>
+            {% for year in years %}
+              <option value="{{ year }}" {% if selected_year == year %}selected{% endif %}>{{ year }}</option>
+            {% endfor %}
+          </select>
+        </div>
         <div class="form-field">
           <label for="student-class-filter">Turma</label>
           <select class="catalog-input" id="student-class-filter" name="class_id" required>
             <option value="">Selecione uma turma</option>
-            {% for class_group in classes %}
-              <option value="{{ class_group.id }}" {% if selected_class_id == class_group.id %}selected{% endif %}>{{ class_group.name }}</option>
+            {% for class_group in filter_classes %}
+              <option value="{{ class_group.id }}" {% if selected_class_id == class_group.id %}selected{% endif %}>{{ class_group.name }} — {{ class_group.course.name }}</option>
             {% endfor %}
           </select>
         </div>
-        <button class="primary-button action-link" type="submit">Carregar alunos</button>
+        <button class="primary-button action-link" type="submit">Buscar alunos</button>
       </form>
     </section>
 
@@ -62,7 +71,7 @@
         <div class="table-wrap">
           <table class="data-table">
             <thead>
-              <tr><th scope="col">Nome do aluno</th><th scope="col">Turma</th><th scope="col">Ações</th></tr>
+              <tr><th scope="col">Nome do aluno</th><th scope="col">Ano</th><th scope="col">Turma</th><th scope="col">Ações</th></tr>
             </thead>
             <tbody>
               {% for row in rows %}
@@ -85,7 +94,7 @@
       {% else %}
         <p class="empty-state">
           {% if not selected_class_id %}
-            Selecione uma turma para carregar a lista de alunos.
+            Selecione um ano e uma turma para carregar a lista de alunos.
           {% else %}
             Nenhum aluno cadastrado nesta turma.
           {% endif %}

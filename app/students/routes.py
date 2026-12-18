@@ -3,7 +3,7 @@ import time
 
 from flask import abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
-from sqlalchemy import select
+from sqlalchemy import desc, select
 from sqlalchemy.exc import IntegrityError
 from wtforms.fields.choices import SelectChoice
 from werkzeug.exceptions import RequestEntityTooLarge
@@ -21,10 +21,13 @@ IMPORT_PREVIEW_TTL_SECONDS = 30 * 60
 
 def _set_class_choices(form):
     classes = db.session.scalars(
-        select(ClassGroup).order_by(ClassGroup.name)
+        select(ClassGroup).order_by(desc(ClassGroup.year), ClassGroup.name)
     ).all()
     form.class_id.choices = [SelectChoice("0", "Selecione uma turma")] + [
-        SelectChoice(str(class_group.id), class_group.name)
+        SelectChoice(
+            str(class_group.id),
+            f"{class_group.year} — {class_group.name}",
+        )
         for class_group in classes
     ]
     return classes
@@ -34,21 +37,34 @@ def _student_rows(students):
     return [
         {
             "id": student.id,
-            "values": (student.name, student.class_group.name),
+            "values": (
+                student.name,
+                str(student.class_group.year),
+                student.class_group.name,
+            ),
         }
         for student in students
     ]
 
 
-def _render_students(form, edit_id=None, selected_class_id=None):
+def _render_students(form, edit_id=None, selected_year=None, selected_class_id=None):
     classes = db.session.scalars(
-        select(ClassGroup).order_by(ClassGroup.name)
+        select(ClassGroup).order_by(desc(ClassGroup.year), ClassGroup.name)
     ).all()
+    years = sorted({class_group.year for class_group in classes}, reverse=True)
+    filter_classes = [
+        class_group for class_group in classes
+        if selected_year is None or class_group.year == selected_year
+    ]
     students = []
-    if selected_class_id is not None:
+    if selected_year is not None and selected_class_id is not None:
         students = db.session.scalars(
             select(Student)
-            .where(Student.class_id == selected_class_id)
+            .join(Student.class_group)
+            .where(
+                Student.class_id == selected_class_id,
+                ClassGroup.year == selected_year,
+            )
             .order_by(Student.name)
         ).all()
     return render_template(
@@ -58,6 +74,9 @@ def _render_students(form, edit_id=None, selected_class_id=None):
         records=students,
         rows=_student_rows(students),
         edit_id=edit_id,
+        years=years,
+        filter_classes=filter_classes,
+        selected_year=selected_year,
         selected_class_id=selected_class_id,
     )
 
@@ -109,11 +128,15 @@ def file_too_large(error):
 def list_students():
     form = StudentForm()
     classes = _set_class_choices(form)
+    selected_year = request.args.get("year", type=int)
     selected_class_id = request.args.get("class_id", type=int)
-    if selected_class_id is not None and selected_class_id not in {
-        class_group.id for class_group in classes
-    }:
-        abort(404)
+    class_by_id = {class_group.id: class_group for class_group in classes}
+    if selected_class_id is not None:
+        class_group = class_by_id.get(selected_class_id)
+        if class_group is None:
+            abort(404)
+        if selected_year is None:
+            selected_year = class_group.year
 
     if form.validate_on_submit():
         if _student_name_exists(form.name.data, form.class_id.data):
@@ -124,14 +147,23 @@ def list_students():
             try:
                 db.session.commit()
                 flash("Aluno cadastrado com sucesso.", "success")
+                class_group = db.session.get(ClassGroup, form.class_id.data)
                 return redirect(
-                    url_for("students.list_students", class_id=form.class_id.data)
+                    url_for(
+                        "students.list_students",
+                        year=class_group.year,
+                        class_id=class_group.id,
+                    )
                 )
             except IntegrityError:
                 db.session.rollback()
                 flash("Este aluno já está cadastrado na turma selecionada.", "error")
 
-    return _render_students(form, selected_class_id=selected_class_id)
+    return _render_students(
+        form,
+        selected_year=selected_year,
+        selected_class_id=selected_class_id,
+    )
 
 
 @bp.route("/<int:record_id>/editar", methods=["GET", "POST"])
@@ -151,8 +183,13 @@ def edit_student(record_id):
             try:
                 db.session.commit()
                 flash("Aluno atualizado com sucesso.", "success")
+                class_group = db.session.get(ClassGroup, form.class_id.data)
                 return redirect(
-                    url_for("students.list_students", class_id=form.class_id.data)
+                    url_for(
+                        "students.list_students",
+                        year=class_group.year,
+                        class_id=class_group.id,
+                    )
                 )
             except IntegrityError:
                 db.session.rollback()
@@ -161,6 +198,7 @@ def edit_student(record_id):
     return _render_students(
         form,
         edit_id=student.id,
+        selected_year=student.class_group.year,
         selected_class_id=student.class_id,
     )
 
@@ -180,7 +218,14 @@ def delete_student(record_id):
         except IntegrityError:
             db.session.rollback()
             flash("Não foi possível excluir o aluno porque existem registros vinculados.", "error")
-    return redirect(url_for("students.list_students", class_id=class_id))
+    class_group = db.session.get(ClassGroup, class_id)
+    return redirect(
+        url_for(
+            "students.list_students",
+            year=class_group.year,
+            class_id=class_id,
+        )
+    )
 
 
 @bp.route("/importar", methods=["GET", "POST"])
@@ -248,7 +293,9 @@ def confirm_import(batch_id):
         Student(name=row["name"], class_id=batch.class_id)
         for row in rows
     ]
+    class_group = batch.class_group
     class_id = batch.class_id
+    year = class_group.year
     db.session.add_all(students)
     db.session.delete(batch)
     try:
@@ -263,7 +310,7 @@ def confirm_import(batch_id):
 
     flash(f"{len(students)} alunos importados com sucesso.", "success")
     return redirect(
-        url_for("students.list_students", class_id=class_id)
+        url_for("students.list_students", year=year, class_id=class_id)
     )
 
 

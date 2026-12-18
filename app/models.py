@@ -79,11 +79,16 @@ class CurricularUnit(db.Model):
 class ClassGroup(db.Model):
     __tablename__ = "classes"
     __table_args__ = (
-        db.UniqueConstraint("course_id", "name", name="uq_classes_course_name"),
+        db.UniqueConstraint(
+            "course_id", "name", "year", name="uq_classes_course_name_year"
+        ),
     )
 
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(120), nullable=False)
+    year = db.Column(
+        db.Integer, nullable=False, default=lambda: datetime.now().year
+    )
     course_id = db.Column(
         db.Integer, db.ForeignKey("courses.id", ondelete="RESTRICT"), nullable=False
     )

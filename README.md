@@ -48,6 +48,7 @@ pytest
 
 - Autenticação de docentes e painel inicial.
 - Cadastro, edição e exclusão protegida de cursos, unidades curriculares e turmas.
+- Turmas identificadas por ano, com consultas de alunos e FIAPs filtráveis por ano.
 - Unidades curriculares e turmas vinculadas a cursos, com carga horária validada e limite de faltas calculado em 25%.
 - Cadastro individual de alunos e importação de arquivos CSV/XLSX com validação e pré-visualização.
 - Cadastro de FIAP com pré-visualização e confirmação antes de salvar.

@@ -57,3 +57,59 @@ def register_commands(app):
         click.echo(
             f"{imports} prévias de importação e {fiaps} prévias de FIAP removidas."
         )
+
+    @app.cli.command("update-teacher-password")
+    @click.option("--email", prompt="E-mail do docente")
+    def update_teacher_password(email):
+        """Update the password of an existing teacher account."""
+
+        try:
+            normalized_email = validate_email(
+                email.strip(),
+                check_deliverability=False,
+            ).normalized.lower()
+
+        except EmailNotValidError as error:
+            raise click.ClickException(
+                f"E-mail inválido: {error}"
+            ) from error
+
+        # Localiza o usuário pelo e-mail
+        teacher = db.session.query(User).filter_by(
+            email=normalized_email
+        ).first()
+
+        if not teacher:
+            raise click.ClickException(
+                "Não existe um docente cadastrado com esse e-mail."
+            )
+
+        # Solicita a nova senha
+        password = click.prompt(
+            "Nova senha (mínimo de 12 caracteres)",
+            hide_input=True,
+            confirmation_prompt=True,
+        )
+
+        if len(password) < 12:
+            raise click.ClickException(
+                "A senha deve ter pelo menos 12 caracteres."
+            )
+
+        # Atualiza a senha
+        teacher.set_password(password)
+
+        try:
+            db.session.commit()
+
+        except Exception as error:
+            db.session.rollback()
+
+            raise click.ClickException(
+                "Não foi possível atualizar a senha do docente."
+            ) from error
+
+        click.echo(
+            f"Senha do docente {teacher.email} atualizada com sucesso."
+        )
+

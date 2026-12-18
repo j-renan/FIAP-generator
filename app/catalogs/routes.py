@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from flask import flash, redirect, render_template, url_for
 from flask_login import login_required
-from sqlalchemy import select
+from sqlalchemy import desc, select
 from sqlalchemy.exc import IntegrityError
 from wtforms.fields.choices import SelectChoice
 
@@ -84,7 +84,14 @@ def _update_max_absence_display(form):
 
 def _class_rows(classes):
     return [
-        {"id": class_group.id, "values": (class_group.name, class_group.course.name)}
+        {
+            "id": class_group.id,
+            "values": (
+                class_group.name,
+                str(class_group.year),
+                class_group.course.name,
+            ),
+        }
         for class_group in classes
     ]
 
@@ -249,22 +256,26 @@ def classes():
     _set_course_choices(form)
     if form.validate_on_submit():
         class_group = ClassGroup(
-            name=form.name.data, course_id=form.course_id.data
+            name=form.name.data,
+            year=form.year.data,
+            course_id=form.course_id.data,
         )
         db.session.add(class_group)
-        if _commit_or_flash("Já existe uma turma com esse nome nesse curso."):
+        if _commit_or_flash("Já existe uma turma com esse nome nesse curso e ano."):
             flash("Turma cadastrada com sucesso.", "success")
             return redirect(url_for("catalogs.classes"))
 
     records = db.session.scalars(
-        select(ClassGroup).join(Course).order_by(Course.name, ClassGroup.name)
+        select(ClassGroup)
+        .join(Course)
+        .order_by(Course.name, desc(ClassGroup.year), ClassGroup.name)
     ).all()
     return _render_catalog(
         "Turmas",
         "Organize as turmas vinculadas a cada curso.",
         form,
         records,
-        ("Nome da turma", "Curso"),
+        ("Nome da turma", "Ano", "Curso"),
         _class_rows(records),
         "catalogs.edit_class",
         "catalogs.delete_class",
@@ -279,20 +290,23 @@ def edit_class(record_id):
     _set_course_choices(form)
     if form.validate_on_submit():
         class_group.name = form.name.data
+        class_group.year = form.year.data
         class_group.course_id = form.course_id.data
-        if _commit_or_flash("Já existe uma turma com esse nome nesse curso."):
+        if _commit_or_flash("Já existe uma turma com esse nome nesse curso e ano."):
             flash("Turma atualizada com sucesso.", "success")
             return redirect(url_for("catalogs.classes"))
 
     records = db.session.scalars(
-        select(ClassGroup).join(Course).order_by(Course.name, ClassGroup.name)
+        select(ClassGroup)
+        .join(Course)
+        .order_by(Course.name, desc(ClassGroup.year), ClassGroup.name)
     ).all()
     return _render_catalog(
         "Turmas",
         "Organize as turmas vinculadas a cada curso.",
         form,
         records,
-        ("Nome da turma", "Curso"),
+        ("Nome da turma", "Ano", "Curso"),
         _class_rows(records),
         "catalogs.edit_class",
         "catalogs.delete_class",
