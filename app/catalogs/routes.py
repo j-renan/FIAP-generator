@@ -1,7 +1,7 @@
 from decimal import Decimal
 
-from flask import flash, redirect, render_template, url_for
-from flask_login import login_required
+from flask import abort, flash, redirect, render_template, url_for
+from flask_login import current_user, login_required
 from sqlalchemy import desc, select
 from sqlalchemy.exc import IntegrityError
 from wtforms.fields.choices import SelectChoice
@@ -13,10 +13,54 @@ from ..models import ClassGroup, Course, CurricularUnit
 
 
 def _set_course_choices(form):
-    courses = db.session.scalars(select(Course).order_by(Course.name)).all()
+    courses = db.session.scalars(
+        select(Course)
+        .where(Course.owner_id == current_user.id)
+        .order_by(Course.name)
+    ).all()
     form.course_id.choices = [SelectChoice("0", "Selecione um curso")] + [
         SelectChoice(str(course.id), course.name) for course in courses
     ]
+
+
+def _get_owned_course(course_id):
+    course = db.session.scalar(
+        select(Course).where(
+            Course.id == course_id,
+            Course.owner_id == current_user.id,
+        )
+    )
+    if course is None:
+        abort(404)
+    return course
+
+
+def _get_owned_unit(unit_id):
+    unit = db.session.scalar(
+        select(CurricularUnit)
+        .join(CurricularUnit.course)
+        .where(
+            CurricularUnit.id == unit_id,
+            Course.owner_id == current_user.id,
+        )
+    )
+    if unit is None:
+        abort(404)
+    return unit
+
+
+def _get_owned_class(class_id):
+    class_group = db.session.scalar(
+        select(ClassGroup)
+        .join(ClassGroup.course)
+        .where(
+            ClassGroup.id == class_id,
+            Course.owner_id == current_user.id,
+        )
+    )
+    if class_group is None:
+        abort(404)
+    return class_group
 
 
 def _render_catalog(
@@ -101,13 +145,17 @@ def _class_rows(classes):
 def courses():
     form = CourseForm()
     if form.validate_on_submit():
-        course = Course(name=form.name.data)
+        course = Course(name=form.name.data, owner_id=current_user.id)
         db.session.add(course)
         if _commit_or_flash("Já existe um curso com esse nome."):
             flash("Curso cadastrado com sucesso.", "success")
             return redirect(url_for("catalogs.courses"))
 
-    records = db.session.scalars(select(Course).order_by(Course.name)).all()
+    records = db.session.scalars(
+        select(Course)
+        .where(Course.owner_id == current_user.id)
+        .order_by(Course.name)
+    ).all()
     return _render_catalog(
         "Cursos",
         "Cadastre os cursos oferecidos pela unidade.",
@@ -123,7 +171,7 @@ def courses():
 @bp.route("/cursos/<int:record_id>/editar", methods=["GET", "POST"])
 @login_required
 def edit_course(record_id):
-    course = db.get_or_404(Course, record_id)
+    course = _get_owned_course(record_id)
     form = CourseForm(obj=course)
     if form.validate_on_submit():
         course.name = form.name.data
@@ -131,7 +179,11 @@ def edit_course(record_id):
             flash("Curso atualizado com sucesso.", "success")
             return redirect(url_for("catalogs.courses"))
 
-    records = db.session.scalars(select(Course).order_by(Course.name)).all()
+    records = db.session.scalars(
+        select(Course)
+        .where(Course.owner_id == current_user.id)
+        .order_by(Course.name)
+    ).all()
     return _render_catalog(
         "Cursos",
         "Cadastre os cursos oferecidos pela unidade.",
@@ -148,7 +200,7 @@ def edit_course(record_id):
 @bp.post("/cursos/<int:record_id>/excluir")
 @login_required
 def delete_course(record_id):
-    course = db.get_or_404(Course, record_id)
+    course = _get_owned_course(record_id)
     if course.curricular_units or course.classes:
         flash("Remova as unidades curriculares e turmas vinculadas antes de excluir o curso.", "error")
     else:
@@ -178,7 +230,10 @@ def curricular_units():
             return redirect(url_for("catalogs.curricular_units"))
 
     units = db.session.scalars(
-        select(CurricularUnit).join(Course).order_by(Course.name, CurricularUnit.name)
+        select(CurricularUnit)
+        .join(Course)
+        .where(Course.owner_id == current_user.id)
+        .order_by(Course.name, CurricularUnit.name)
     ).all()
     return _render_catalog(
         "Unidades curriculares",
@@ -200,7 +255,7 @@ def curricular_units():
 @bp.route("/unidades-curriculares/<int:record_id>/editar", methods=["GET", "POST"])
 @login_required
 def edit_curricular_unit(record_id):
-    unit = db.get_or_404(CurricularUnit, record_id)
+    unit = _get_owned_unit(record_id)
     form = CurricularUnitForm(obj=unit)
     _set_course_choices(form)
     _update_max_absence_display(form)
@@ -216,7 +271,10 @@ def edit_curricular_unit(record_id):
             return redirect(url_for("catalogs.curricular_units"))
 
     units = db.session.scalars(
-        select(CurricularUnit).join(Course).order_by(Course.name, CurricularUnit.name)
+        select(CurricularUnit)
+        .join(Course)
+        .where(Course.owner_id == current_user.id)
+        .order_by(Course.name, CurricularUnit.name)
     ).all()
     return _render_catalog(
         "Unidades curriculares",
@@ -239,7 +297,7 @@ def edit_curricular_unit(record_id):
 @bp.post("/unidades-curriculares/<int:record_id>/excluir")
 @login_required
 def delete_curricular_unit(record_id):
-    unit = db.get_or_404(CurricularUnit, record_id)
+    unit = _get_owned_unit(record_id)
     if unit.evaluation_sheets:
         flash("A unidade curricular está vinculada a fichas e não pode ser excluída.", "error")
     else:
@@ -268,6 +326,7 @@ def classes():
     records = db.session.scalars(
         select(ClassGroup)
         .join(Course)
+        .where(Course.owner_id == current_user.id)
         .order_by(Course.name, desc(ClassGroup.year), ClassGroup.name)
     ).all()
     return _render_catalog(
@@ -285,7 +344,7 @@ def classes():
 @bp.route("/turmas/<int:record_id>/editar", methods=["GET", "POST"])
 @login_required
 def edit_class(record_id):
-    class_group = db.get_or_404(ClassGroup, record_id)
+    class_group = _get_owned_class(record_id)
     form = ClassForm(obj=class_group)
     _set_course_choices(form)
     if form.validate_on_submit():
@@ -299,6 +358,7 @@ def edit_class(record_id):
     records = db.session.scalars(
         select(ClassGroup)
         .join(Course)
+        .where(Course.owner_id == current_user.id)
         .order_by(Course.name, desc(ClassGroup.year), ClassGroup.name)
     ).all()
     return _render_catalog(
@@ -317,7 +377,7 @@ def edit_class(record_id):
 @bp.post("/turmas/<int:record_id>/excluir")
 @login_required
 def delete_class(record_id):
-    class_group = db.get_or_404(ClassGroup, record_id)
+    class_group = _get_owned_class(record_id)
     if class_group.students or class_group.evaluation_sheets:
         flash("Exclua os alunos vinculados à turma antes de removê-la.", "error")
     else:

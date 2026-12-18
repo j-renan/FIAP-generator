@@ -12,7 +12,7 @@ from . import bp
 from .forms import StudentForm, StudentImportForm
 from .import_service import StudentImportError, parse_student_file, validate_student_rows
 from ..extensions import db
-from ..models import ClassGroup, Student, StudentImportBatch
+from ..models import ClassGroup, Course, Student, StudentImportBatch
 from ..services import cleanup_expired_previews
 
 
@@ -21,7 +21,10 @@ IMPORT_PREVIEW_TTL_SECONDS = 30 * 60
 
 def _set_class_choices(form):
     classes = db.session.scalars(
-        select(ClassGroup).order_by(desc(ClassGroup.year), ClassGroup.name)
+        select(ClassGroup)
+        .join(ClassGroup.course)
+        .where(Course.owner_id == current_user.id)
+        .order_by(desc(ClassGroup.year), ClassGroup.name)
     ).all()
     form.class_id.choices = [SelectChoice("0", "Selecione uma turma")] + [
         SelectChoice(
@@ -31,6 +34,35 @@ def _set_class_choices(form):
         for class_group in classes
     ]
     return classes
+
+
+def _get_owned_class(class_id):
+    class_group = db.session.scalar(
+        select(ClassGroup)
+        .join(ClassGroup.course)
+        .where(
+            ClassGroup.id == class_id,
+            Course.owner_id == current_user.id,
+        )
+    )
+    if class_group is None:
+        abort(404)
+    return class_group
+
+
+def _get_owned_student(student_id):
+    student = db.session.scalar(
+        select(Student)
+        .join(Student.class_group)
+        .join(ClassGroup.course)
+        .where(
+            Student.id == student_id,
+            Course.owner_id == current_user.id,
+        )
+    )
+    if student is None:
+        abort(404)
+    return student
 
 
 def _student_rows(students):
@@ -49,7 +81,10 @@ def _student_rows(students):
 
 def _render_students(form, edit_id=None, selected_year=None, selected_class_id=None):
     classes = db.session.scalars(
-        select(ClassGroup).order_by(desc(ClassGroup.year), ClassGroup.name)
+        select(ClassGroup)
+        .join(ClassGroup.course)
+        .where(Course.owner_id == current_user.id)
+        .order_by(desc(ClassGroup.year), ClassGroup.name)
     ).all()
     years = sorted({class_group.year for class_group in classes}, reverse=True)
     filter_classes = [
@@ -61,9 +96,11 @@ def _render_students(form, edit_id=None, selected_year=None, selected_class_id=N
         students = db.session.scalars(
             select(Student)
             .join(Student.class_group)
+            .join(ClassGroup.course)
             .where(
                 Student.class_id == selected_class_id,
                 ClassGroup.year == selected_year,
+                Course.owner_id == current_user.id,
             )
             .order_by(Student.name)
         ).all()
@@ -142,6 +179,7 @@ def list_students():
         if _student_name_exists(form.name.data, form.class_id.data):
             flash("Este aluno já está cadastrado na turma selecionada.", "error")
         else:
+            _get_owned_class(form.class_id.data)
             student = Student(name=form.name.data, class_id=form.class_id.data)
             db.session.add(student)
             try:
@@ -169,7 +207,7 @@ def list_students():
 @bp.route("/<int:record_id>/editar", methods=["GET", "POST"])
 @login_required
 def edit_student(record_id):
-    student = db.get_or_404(Student, record_id)
+    student = _get_owned_student(record_id)
     form = StudentForm(obj=student)
     _set_class_choices(form)
     if form.validate_on_submit():
@@ -206,7 +244,7 @@ def edit_student(record_id):
 @bp.post("/<int:record_id>/excluir")
 @login_required
 def delete_student(record_id):
-    student = db.get_or_404(Student, record_id)
+    student = _get_owned_student(record_id)
     class_id = student.class_id
     if student.evaluation_sheets:
         flash("O aluno possui fichas de avaliação e não pode ser excluído.", "error")
@@ -236,6 +274,7 @@ def import_students():
     classes = _set_class_choices(form)
     if form.validate_on_submit():
         try:
+            _get_owned_class(form.class_id.data)
             rows = parse_student_file(form.file.data)
         except StudentImportError as error:
             flash(str(error), "error")
@@ -261,6 +300,7 @@ def import_students():
 def preview_import(batch_id):
     cleanup_expired_previews()
     batch = _get_owned_batch(batch_id)
+    _get_owned_class(batch.class_id)
     rows = _load_batch_rows(batch)
     return render_template(
         "students/import.html",
@@ -276,6 +316,7 @@ def preview_import(batch_id):
 def confirm_import(batch_id):
     cleanup_expired_previews()
     batch = _get_owned_batch(batch_id)
+    _get_owned_class(batch.class_id)
     rows = _load_batch_rows(batch)
 
     if batch.has_errors:

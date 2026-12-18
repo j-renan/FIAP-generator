@@ -39,9 +39,15 @@ class User(UserMixin, db.Model):
 
 class Course(db.Model):
     __tablename__ = "courses"
+    __table_args__ = (
+        db.UniqueConstraint("owner_id", "name", name="uq_courses_owner_name"),
+    )
 
     id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(160), nullable=False, unique=True)
+    name = db.Column(db.String(160), nullable=False)
+    owner_id = db.Column(
+        db.Integer, db.ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
 
     curricular_units = db.relationship(
         "CurricularUnit", back_populates="course", passive_deletes=True

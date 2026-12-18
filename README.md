@@ -36,6 +36,16 @@ python app.py
 
 O comando `create-teacher` solicita nome, e-mail e senha sem expor a senha no terminal. Não existe cadastro público de contas nesta etapa.
 
+Ao migrar uma instalação existente para esta versão, os cursos e seus cadastros associados precisam ser atribuídos a um docente, pois os registros antigos não guardavam essa informação. Antes de executar `db upgrade`, defina `LEGACY_CATALOG_OWNER_EMAIL` com o e-mail do docente que deve receber todos os cadastros existentes:
+
+```powershell
+$env:LEGACY_CATALOG_OWNER_EMAIL = "docente@instituicao.edu.br"
+python -m flask --app app.py db upgrade
+Remove-Item Env:LEGACY_CATALOG_OWNER_EMAIL
+```
+
+Esse e-mail precisa pertencer a uma conta já cadastrada no banco. Configure a variável apenas no ambiente em que a migração será executada; ela não é necessária após concluir a migração. Depois, cada docente verá somente os cursos, unidades curriculares, turmas e alunos do seu próprio conjunto de cadastros. As fichas continuam visíveis somente ao docente que as criou.
+
 Para alterar a senha de um docente já cadastrado, execute:
 
 ```powershell

@@ -26,7 +26,8 @@ def authenticated_client(client, app):
 
 
 def create_class():
-    course = Course(name="Curso de Alunos")
+    owner_id = db.session.scalar(db.select(User.id).order_by(User.id))
+    course = Course(name="Curso de Alunos", owner_id=owner_id)
     class_group = ClassGroup(name="1DSA", course=course)
     db.session.add(class_group)
     db.session.commit()
@@ -78,7 +79,8 @@ def test_student_pages_require_authentication(client):
 
 def test_student_list_loads_only_after_selecting_a_class(authenticated_client, app):
     with app.app_context():
-        course = Course(name="Curso da Lista")
+        owner_id = db.session.scalar(db.select(User.id).order_by(User.id))
+        course = Course(name="Curso da Lista", owner_id=owner_id)
         first_class = ClassGroup(name="Turma A", course=course)
         second_class = ClassGroup(name="Turma B", year=2027, course=course)
         db.session.add_all(
@@ -108,6 +110,42 @@ def test_student_list_loads_only_after_selecting_a_class(authenticated_client, a
     )
     assert response.status_code == 200
     assert b"Aluna Turma A" not in response.data
+
+
+def test_students_and_class_choices_are_scoped_to_the_course_owner(
+    authenticated_client, app
+):
+    with app.app_context():
+        other_teacher = User(name="Outro Docente", email="outro@senai.br")
+        other_teacher.set_password("Senha-segura-123")
+        db.session.add(other_teacher)
+        db.session.flush()
+        other_course = Course(
+            name="Curso privado",
+            owner_id=other_teacher.id,
+        )
+        other_class = ClassGroup(name="Turma privada", course=other_course)
+        other_student = Student(name="Aluno privado", class_group=other_class)
+        db.session.add_all([other_course, other_student])
+        db.session.commit()
+        other_class_id = other_class.id
+        other_student_id = other_student.id
+
+    response = authenticated_client.get("/alunos/")
+    assert response.status_code == 200
+    assert b"Turma privada" not in response.data
+    assert b"Aluno privado" not in response.data
+
+    response = authenticated_client.get(
+        f"/alunos/?year=2026&class_id={other_class_id}"
+    )
+    assert response.status_code == 404
+    assert authenticated_client.get(
+        f"/alunos/{other_student_id}/editar"
+    ).status_code == 404
+    assert authenticated_client.post(
+        f"/alunos/{other_student_id}/excluir"
+    ).status_code == 404
 
 
 def test_csv_import_requires_preview_then_confirmation(authenticated_client, app):
@@ -250,11 +288,15 @@ def test_import_preview_cannot_be_accessed_by_another_teacher(
 
 def test_cleanup_command_deletes_only_expired_previews(app):
     with app.app_context():
-        class_id = create_class()
         teacher = User(name="Docente Limpeza", email="limpeza@senai.br")
         teacher.set_password("Senha-segura-123")
         db.session.add(teacher)
         db.session.commit()
+        course = Course(name="Curso de Alunos", owner_id=teacher.id)
+        class_group = ClassGroup(name="1DSA", course=course)
+        db.session.add(class_group)
+        db.session.commit()
+        class_id = class_group.id
         expired = StudentImportBatch(
             user_id=teacher.id,
             class_id=class_id,

@@ -33,7 +33,8 @@ def authenticated_client(client, app):
 
 
 def create_fiap_records(course_name="Curso FIAP", workload_hours=80):
-    course = Course(name=course_name)
+    owner_id = db.session.scalar(db.select(User.id).order_by(User.id))
+    course = Course(name=course_name, owner_id=owner_id)
     class_group = ClassGroup(name="3DSA", course=course)
     student = Student(name="Aluno FIAP", class_group=class_group)
     unit = CurricularUnit(
@@ -205,7 +206,8 @@ def test_fiap_grades_must_be_integers_between_zero_and_one_hundred(
 def test_fiap_rejects_unit_from_a_different_course(authenticated_client, app):
     with app.app_context():
         student_id, _, class_id = create_fiap_records("Curso do aluno")
-        other_course = Course(name="Outro curso")
+        owner_id = db.session.scalar(db.select(User.id).order_by(User.id))
+        other_course = Course(name="Outro curso", owner_id=owner_id)
         other_unit = CurricularUnit(
             name="Unidade incompatível",
             workload_hours=40,
@@ -357,7 +359,11 @@ def test_fiap_students_endpoint_returns_only_students_from_selected_class(
 ):
     with app.app_context():
         student_id, _, class_id = create_fiap_records()
-        other_course = Course(name="Curso de Outra Turma")
+        owner_id = db.session.scalar(db.select(User.id).order_by(User.id))
+        other_course = Course(
+            name="Curso de Outra Turma",
+            owner_id=owner_id,
+        )
         other_class = ClassGroup(name="Outra turma", course=other_course)
         other_student = Student(name="Outro aluno", class_group=other_class)
         db.session.add(other_student)
@@ -371,6 +377,61 @@ def test_fiap_students_endpoint_returns_only_students_from_selected_class(
     assert response.json == [{"id": student_id, "name": "Aluno FIAP"}]
 
 
+def test_fiap_choices_and_student_endpoint_are_scoped_to_the_catalog_owner(
+    authenticated_client, app
+):
+    with app.app_context():
+        own_student_id, own_unit_id, own_class_id = create_fiap_records(
+            "Curso proprio"
+        )
+        other_teacher = User(name="Outro Docente", email="outro@senai.br")
+        other_teacher.set_password("Senha-segura-123")
+        db.session.add(other_teacher)
+        db.session.flush()
+        other_course = Course(
+            name="Curso privado",
+            owner_id=other_teacher.id,
+        )
+        other_class = ClassGroup(name="Turma privada", course=other_course)
+        other_student = Student(name="Aluno privado", class_group=other_class)
+        other_unit = CurricularUnit(
+            name="Unidade privada",
+            workload_hours=40,
+            course=other_course,
+        )
+        db.session.add_all([other_course, other_student, other_unit])
+        db.session.commit()
+        other_class_id = other_class.id
+        other_student_id = other_student.id
+        other_unit_id = other_unit.id
+
+    response = authenticated_client.get("/fiaps/nova")
+    assert response.status_code == 200
+    assert b"Curso proprio" in response.data
+    assert b"Curso privado" not in response.data
+    assert b"Turma privada" not in response.data
+    assert b"Aluno privado" not in response.data
+    assert b"Unidade privada" not in response.data
+
+    response = authenticated_client.get(
+        f"/fiaps/alunos-da-turma?class_id={other_class_id}"
+    )
+    assert response.status_code == 404
+
+    forged_data = fiap_form_data(own_student_id, own_unit_id, own_class_id)
+    forged_data.update(
+        class_id=str(other_class_id),
+        student_id=str(other_student_id),
+        curricular_unit_id=str(other_unit_id),
+    )
+    response = authenticated_client.post("/fiaps/nova", data=forged_data)
+    assert response.status_code == 200
+    with app.app_context():
+        assert db.session.scalar(db.select(EvaluationDraft.id)) is None
+        own_class = db.session.get(ClassGroup, own_class_id)
+        assert own_class is not None
+
+
 def test_fiap_list_filters_by_class_year_and_curricular_unit(
     authenticated_client, app
 ):
@@ -378,7 +439,8 @@ def test_fiap_list_filters_by_class_year_and_curricular_unit(
         teacher = db.session.scalar(
             db.select(User).where(User.email == "fiap@senai.br")
         )
-        course = Course(name="Curso de Filtros")
+        owner_id = db.session.scalar(db.select(User.id).order_by(User.id))
+        course = Course(name="Curso de Filtros", owner_id=owner_id)
         class_2026 = ClassGroup(name="Turma", year=2026, course=course)
         class_2027 = ClassGroup(name="Turma", year=2027, course=course)
         unit_a = CurricularUnit(

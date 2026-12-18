@@ -23,7 +23,8 @@ def authenticated_client(client, app):
 
 
 def create_course(name="Curso de Teste"):
-    course = Course(name=name)
+    owner_id = db.session.scalar(db.select(User.id).order_by(User.id))
+    course = Course(name=name, owner_id=owner_id)
     db.session.add(course)
     db.session.commit()
     return course
@@ -237,3 +238,81 @@ def test_catalogs_support_edit_and_delete(authenticated_client, app):
         assert db.session.get(CurricularUnit, unit_id) is None
         assert db.session.get(ClassGroup, class_id) is None
         assert db.session.get(Course, course_id).name == "Curso Atualizado"
+
+
+def test_catalogs_are_scoped_to_the_course_owner(authenticated_client, app):
+    with app.app_context():
+        own_course = create_course("Curso do docente")
+        other_teacher = User(
+            name="Outro Docente",
+            email="outro@senai.br",
+        )
+        other_teacher.set_password("Senha-segura-123")
+        db.session.add(other_teacher)
+        db.session.flush()
+        other_course = Course(
+            name="Curso do docente",
+            owner_id=other_teacher.id,
+        )
+        private_course = Course(
+            name="Curso de outro docente",
+            owner_id=other_teacher.id,
+        )
+        other_unit = CurricularUnit(
+            name="Unidade privada",
+            course=private_course,
+            workload_hours=40,
+        )
+        other_class = ClassGroup(name="Turma privada", course=private_course)
+        db.session.add_all([other_course, private_course, other_unit, other_class])
+        db.session.commit()
+        other_course_id = other_course.id
+        other_unit_id = other_unit.id
+        other_class_id = other_class.id
+        own_course_id = own_course.id
+
+    for path, visible_name, hidden_name in (
+        ("/cadastros/cursos", b"Curso do docente", b"Curso de outro docente"),
+        (
+            "/cadastros/unidades-curriculares",
+            b"Unidades curriculares",
+            b"Unidade privada",
+        ),
+        ("/cadastros/turmas", b"Turmas", b"Turma privada"),
+    ):
+        response = authenticated_client.get(path)
+        assert response.status_code == 200
+        assert visible_name in response.data
+        assert hidden_name not in response.data
+        if path == "/cadastros/cursos":
+            assert response.data.count(b"<td>Curso do docente</td>") == 1
+
+    for path in (
+        f"/cadastros/cursos/{other_course_id}/editar",
+        f"/cadastros/unidades-curriculares/{other_unit_id}/editar",
+        f"/cadastros/turmas/{other_class_id}/editar",
+    ):
+        assert authenticated_client.get(path).status_code == 404
+    for path in (
+        f"/cadastros/cursos/{other_course_id}/excluir",
+        f"/cadastros/unidades-curriculares/{other_unit_id}/excluir",
+        f"/cadastros/turmas/{other_class_id}/excluir",
+    ):
+        assert authenticated_client.post(path).status_code == 404
+
+    response = authenticated_client.post(
+        "/cadastros/turmas",
+        data={
+            "name": "Turma não autorizada",
+            "year": "2026",
+            "course_id": str(other_course_id),
+        },
+    )
+    assert response.status_code == 200
+    with app.app_context():
+        assert db.session.scalar(
+            db.select(ClassGroup.id).where(
+                ClassGroup.name == "Turma não autorizada",
+                ClassGroup.course_id == own_course_id,
+            )
+        ) is None

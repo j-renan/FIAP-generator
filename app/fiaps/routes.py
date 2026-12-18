@@ -24,6 +24,7 @@ from .pdf import build_sheet_pdf
 from ..extensions import db
 from ..models import (
     ClassGroup,
+    Course,
     CurricularUnit,
     EvaluationDraft,
     EvaluationSheet,
@@ -37,7 +38,12 @@ TEXT_FIELDS = ("difficulties", "recommendations", "school_actions", "observation
 
 
 def _set_form_choices(form):
-    classes = db.session.scalars(select(ClassGroup).order_by(ClassGroup.name)).all()
+    classes = db.session.scalars(
+        select(ClassGroup)
+        .join(ClassGroup.course)
+        .where(Course.owner_id == current_user.id)
+        .order_by(ClassGroup.name)
+    ).all()
     form.class_id.choices = [SelectChoice("0", "Selecione uma turma")] + [
         SelectChoice(str(class_group.id), class_group.name)
         for class_group in classes
@@ -49,16 +55,20 @@ def _set_form_choices(form):
     if selected_class_id:
         students = db.session.scalars(
             select(Student)
+            .join(Student.class_group)
+            .join(ClassGroup.course)
             .where(Student.class_id == selected_class_id)
+            .where(Course.owner_id == current_user.id)
             .order_by(Student.name)
         ).all()
     form.student_id.choices = [SelectChoice("0", "Selecione um aluno")] + [
         SelectChoice(str(student.id), student.name) for student in students
     ]
     units = db.session.scalars(
-        select(CurricularUnit).join(CurricularUnit.course).order_by(
-            CurricularUnit.name
-        )
+        select(CurricularUnit)
+        .join(CurricularUnit.course)
+        .where(Course.owner_id == current_user.id)
+        .order_by(CurricularUnit.name)
     ).all()
     form.curricular_unit_id.choices = [
         SelectChoice("0", "Selecione uma unidade curricular")
@@ -70,6 +80,49 @@ def _set_form_choices(form):
         for unit in units
     ]
     return classes, students, units
+
+
+def _get_owned_class(class_id):
+    class_group = db.session.scalar(
+        select(ClassGroup)
+        .join(ClassGroup.course)
+        .where(
+            ClassGroup.id == class_id,
+            Course.owner_id == current_user.id,
+        )
+    )
+    if class_group is None:
+        abort(404)
+    return class_group
+
+
+def _get_owned_student(student_id):
+    student = db.session.scalar(
+        select(Student)
+        .join(Student.class_group)
+        .join(ClassGroup.course)
+        .where(
+            Student.id == student_id,
+            Course.owner_id == current_user.id,
+        )
+    )
+    if student is None:
+        abort(404)
+    return student
+
+
+def _get_owned_unit(unit_id):
+    unit = db.session.scalar(
+        select(CurricularUnit)
+        .join(CurricularUnit.course)
+        .where(
+            CurricularUnit.id == unit_id,
+            Course.owner_id == current_user.id,
+        )
+    )
+    if unit is None:
+        abort(404)
+    return unit
 
 
 def _get_owned_draft(draft_id):
@@ -89,13 +142,36 @@ def _load_draft(draft):
 
 
 def _association_error(class_id, student_id, unit_id):
-    student = db.session.get(Student, student_id)
-    unit = db.session.get(CurricularUnit, unit_id)
-    if student is None or unit is None:
+    class_group = db.session.scalar(
+        select(ClassGroup)
+        .join(ClassGroup.course)
+        .where(
+            ClassGroup.id == class_id,
+            Course.owner_id == current_user.id,
+        )
+    )
+    student = db.session.scalar(
+        select(Student)
+        .join(Student.class_group)
+        .join(ClassGroup.course)
+        .where(
+            Student.id == student_id,
+            Course.owner_id == current_user.id,
+        )
+    )
+    unit = db.session.scalar(
+        select(CurricularUnit)
+        .join(CurricularUnit.course)
+        .where(
+            CurricularUnit.id == unit_id,
+            Course.owner_id == current_user.id,
+        )
+    )
+    if class_group is None or student is None or unit is None:
         return "O aluno ou a unidade curricular não está mais disponível."
     if student.class_id != class_id:
         return "O aluno selecionado não pertence à turma escolhida."
-    if student.class_group.course_id != unit.course_id:
+    if class_group.course_id != unit.course_id:
         return "A unidade curricular selecionada não pertence ao curso da turma do aluno."
     return None
 
@@ -155,15 +231,23 @@ def _get_owned_sheet(sheet_id):
 @login_required
 def list_sheets():
     years = db.session.scalars(
-        select(ClassGroup.year).distinct().order_by(desc(ClassGroup.year))
+        select(ClassGroup.year)
+        .join(ClassGroup.course)
+        .where(Course.owner_id == current_user.id)
+        .distinct()
+        .order_by(desc(ClassGroup.year))
     ).all()
     classes = db.session.scalars(
-        select(ClassGroup).order_by(desc(ClassGroup.year), ClassGroup.name)
+        select(ClassGroup)
+        .join(ClassGroup.course)
+        .where(Course.owner_id == current_user.id)
+        .order_by(desc(ClassGroup.year), ClassGroup.name)
     ).all()
     units = db.session.scalars(
-        select(CurricularUnit).join(CurricularUnit.course).order_by(
-            CurricularUnit.name, CurricularUnit.course_id
-        )
+        select(CurricularUnit)
+        .join(CurricularUnit.course)
+        .where(Course.owner_id == current_user.id)
+        .order_by(CurricularUnit.name, CurricularUnit.course_id)
     ).all()
 
     selected_year = request.args.get("year", type=int)
@@ -239,10 +323,13 @@ def students_for_class():
     class_id = request.args.get("class_id", type=int)
     if class_id is None or class_id < 1:
         abort(400)
-    db.get_or_404(ClassGroup, class_id)
+    _get_owned_class(class_id)
     students = db.session.scalars(
         select(Student)
+        .join(Student.class_group)
+        .join(ClassGroup.course)
         .where(Student.class_id == class_id)
+        .where(Course.owner_id == current_user.id)
         .order_by(Student.name)
     ).all()
     return jsonify([{"id": student.id, "name": student.name} for student in students])
@@ -254,9 +341,9 @@ def preview_sheet(draft_id):
     cleanup_expired_previews()
     draft = _get_owned_draft(draft_id)
     payload = _load_draft(draft)
-    student = db.get_or_404(Student, payload["student_id"])
-    unit = db.get_or_404(CurricularUnit, payload["curricular_unit_id"])
-    class_group = db.get_or_404(ClassGroup, payload["class_id"])
+    student = _get_owned_student(payload["student_id"])
+    unit = _get_owned_unit(payload["curricular_unit_id"])
+    class_group = _get_owned_class(payload["class_id"])
     return render_template(
         "fiaps/preview.html",
         draft=draft,
