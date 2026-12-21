@@ -16,7 +16,9 @@ python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Edite `.env` e defina uma chave aleatória para `SECRET_KEY`:
+Edite `.env` e defina uma chave aleatória para `SECRET_KEY`. O exemplo configura
+SSL como desativado para o PostgreSQL local (`localhost`); em uma instância
+remota, configure `PGSSLMODE=require` e `PGCHANNELBINDING=require`:
 
 ```powershell
 python -c "import secrets; print(secrets.token_hex(32))"
@@ -60,7 +62,7 @@ Acesse `http://127.0.0.1:5000`. Para habilitar cookies seguros em produção, co
 
 A configuração em `vercel.json` direciona as requisições para `api/index.py`. Esse ponto de entrada separado evita que o runtime confunda o módulo `app.py` com o pacote Python `app`.
 
-Configure na Vercel as variáveis `SECRET_KEY`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` e `DB_PASSWORD` para sua instância PostgreSQL. Em produção, use `SESSION_COOKIE_SECURE=true` e uma chave secreta aleatória.
+Configure na Vercel as variáveis `SECRET_KEY`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` e `DB_PASSWORD` para sua instância PostgreSQL. Em produção, configure também `PGSSLMODE=require` e `PGCHANNELBINDING=require`, use `SESSION_COOKIE_SECURE=true` e uma chave secreta aleatória.
 
 Na Vercel, o diretório de instância é criado em uma pasta temporária gravável. Esse armazenamento é efêmero; mantenha os dados persistentes no PostgreSQL.
 

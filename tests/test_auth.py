@@ -98,6 +98,8 @@ def test_database_config_uses_postgresql_environment_variables(monkeypatch):
     from app import config
 
     monkeypatch.setenv("DB_HOST", "db.example.test")
+    monkeypatch.delenv("PGSSLMODE", raising=False)
+    monkeypatch.delenv("PGCHANNELBINDING", raising=False)
     monkeypatch.setenv("DB_PORT", "5433")
     monkeypatch.setenv("DB_NAME", "school")
     monkeypatch.setenv("DB_USER", "teacher")
@@ -112,3 +114,22 @@ def test_database_config_uses_postgresql_environment_variables(monkeypatch):
     assert database_url.database == "school"
     assert database_url.username == "teacher"
     assert database_url.password == "p@ss:word/with?chars"
+    assert refreshed_config.SQLALCHEMY_ENGINE_OPTIONS["connect_args"] == {
+        "sslmode": "require",
+        "channel_binding": "require",
+    }
+
+
+def test_database_config_disables_ssl_for_local_postgresql(monkeypatch):
+    from app import config
+
+    monkeypatch.setenv("DB_HOST", "localhost")
+    monkeypatch.delenv("PGSSLMODE", raising=False)
+    monkeypatch.delenv("PGCHANNELBINDING", raising=False)
+
+    refreshed_config = importlib.reload(config).Config
+
+    assert refreshed_config.SQLALCHEMY_ENGINE_OPTIONS["connect_args"] == {
+        "sslmode": "disable",
+        "channel_binding": "disable",
+    }
